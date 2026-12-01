@@ -3,7 +3,7 @@
 $raw_mail = file_get_contents("php://stdin");
 
 // URL de tu webhook de destino en n8n
-$webhook_url = "https://eaiw.capital-minds.com:5678/webhook/email-agent";
+$webhook_url = "https://n8n.capital-minds.com/webhook/email-agent";
 
 
 // ============================================================
