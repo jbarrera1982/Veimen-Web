@@ -88,6 +88,21 @@
         </div>
       </ng-container>
 
+      @if (totalPages() > 1 || showAll()) {
+        <div class="view-bar">
+          <button class="btn-secondary" type="button" (click)="toggleShowAll()">
+            {{ showAll() ? t('emails.paginate') : t('emails.showAll') }}
+          </button>
+          @if (canWriteEmails() && !canReorder()) {
+            <span class="reorder-hint">{{ t('emails.reorderHint') }}</span>
+          }
+        </div>
+      }
+
+      @if (reorderError(); as reorderErr) {
+        <p class="reorder-error" role="alert">{{ reorderErr }}</p>
+      }
+
       <div class="table-wrap">
         <table class="emails-table">
           <thead>
@@ -110,14 +125,24 @@
               <th class="col-actions">{{ t('common.actions') }}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody
+            cdkDropList
+            [cdkDropListDisabled]="!canReorder()"
+            (cdkDropListDropped)="onDrop($event)"
+          >
             @for (item of cases(); track item.id) {
               <tr
                 class="clickable-row"
                 tabindex="0"
+                cdkDrag
+                [cdkDragDisabled]="!canReorder()"
+                (cdkDragEnded)="onRowDragEnded()"
                 (click)="openCase(item)"
                 (keydown.enter)="openCase(item)"
               >
+                <ng-template cdkDragPreview>
+                  <div class="drag-preview">{{ item.scenario || item.subject || item.id }}</div>
+                </ng-template>
                 <td
                   *appHasPermission="PERMISSIONS.emailEvaluationWrite"
                   class="col-check"

@@ -330,3 +330,44 @@
   color: var(--vm-ink);
   font-weight: 500;
 }
+
+.view-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.reorder-hint {
+  font-size: 0.8125rem;
+  color: var(--vm-muted);
+}
+
+.reorder-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--vm-danger);
+}
+
+.emails-table tbody tr.cdk-drag-placeholder td {
+  background: var(--vm-blue-wash);
+}
+
+.emails-table tbody.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
+  transition: transform 0.2s ease;
+}
+
+.emails-table tbody.cdk-drop-list-dragging,
+.emails-table tbody.cdk-drop-list-dragging tr {
+  cursor: grabbing;
+}
+
+.drag-preview {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--vm-surface);
+  color: var(--vm-ink);
+  font-size: 0.8125rem;
+  box-shadow: 0 6px 18px rgba(6, 16, 29, 0.18);
+  cursor: grabbing;
+}

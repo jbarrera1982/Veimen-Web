@@ -27,6 +27,8 @@ export interface EmailEvaluationCaseListItem {
   subject: string;
   contentPreview: string;
   clientId: number;
+  // Posición manual dentro del cliente (1..N).
+  order: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -76,6 +78,7 @@ interface ApiCaseListItem {
   subject?: string | null;
   contentPreview?: string | null;
   clientId?: number | null;
+  order?: number | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -110,6 +113,7 @@ function normalizeListItem(raw: ApiCaseListItem): EmailEvaluationCaseListItem {
     subject: raw.subject ?? '',
     contentPreview: raw.contentPreview ?? '',
     clientId: raw.clientId ?? 0,
+    order: raw.order ?? 0,
     createdAt: raw.createdAt ?? '',
     updatedAt: raw.updatedAt ?? '',
   };
@@ -169,9 +173,15 @@ export class EmailEvaluationDatasetService {
     return this.http.put<void>(`${this.baseUrl}/${id}`, payload);
   }
 
-  // Requiere email-evaluation.write. Borrado lógico (204).
+  // Requiere email-evaluation.write. Borrado lógico (204); el backend renumera el orden.
   deleteCase(id: number): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${id}`);
+  }
+
+  // Requiere email-evaluation.write. `ids` son todos los casos activos del cliente en el
+  // nuevo orden (204). Si no coinciden con los del backend responde 409.
+  reorderCases(clientId: number, ids: number[]): Observable<void> {
+    return this.http.put<void>(`${this.baseUrl}/order`, { clientId, ids });
   }
 
   // Envía el caso al webhook de n8n y devuelve la respuesta del flujo. El backend puede

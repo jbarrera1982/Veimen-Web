@@ -12,7 +12,8 @@ import {
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { catchError, forkJoin, map, of } from 'rxjs';
+import { catchError, finalize, forkJoin, map, of } from 'rxjs';
+import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 import {
   EmailEvaluationCaseListItem,
   EmailEvaluationDatasetService,
@@ -24,6 +25,8 @@ import { TranslationService } from '../i18n/translation.service';
 import { EmailEvaluationResultComponent } from './evaluation-result.component';
 
 const PAGE_SIZE = 20;
+// Tamaño de "Mostrar todos". Debe coincidir con MaxPageSize de EmailEvaluationDatasetController.
+const ALL_PAGE_SIZE = 1000;
 const SEARCH_DEBOUNCE_MS = 350;
 
 // El texto de búsqueda se recuerda entre visitas a la pantalla.
@@ -40,7 +43,7 @@ function readStoredSearch(): string {
 @Component({
   selector: 'app-email-evaluation-list',
   standalone: true,
-  imports: [CommonModule, HasPermissionDirective, EmailEvaluationResultComponent],
+  imports: [CommonModule, DragDropModule, HasPermissionDirective, EmailEvaluationResultComponent],
   templateUrl: './email-evaluation-list.component.html',
   styleUrl: './email-evaluation-list.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,8 +58,6 @@ export class EmailEvaluationListComponent implements OnInit {
 
   readonly t = this.i18n.t;
   readonly PERMISSIONS = PERMISSIONS;
-  readonly pageSize = PAGE_SIZE;
-
   readonly isLoading = signal(true);
   readonly isRefreshing = signal(false);
   readonly error = signal<string | null>(null);
@@ -64,6 +65,13 @@ export class EmailEvaluationListComponent implements OnInit {
   readonly cases = signal<EmailEvaluationCaseListItem[]>([]);
   readonly totalCount = signal(0);
   readonly page = signal(1);
+  // "Mostrar todos": todos los casos del cliente en una página, para poder reordenarlos.
+  readonly showAll = signal(false);
+  readonly pageSize = computed(() => (this.showAll() ? ALL_PAGE_SIZE : PAGE_SIZE));
+
+  readonly isReordering = signal(false);
+  readonly reorderError = signal<string | null>(null);
+  private rowDragEnded = false;
 
   readonly searchText = signal(readStoredSearch());
   readonly scenarioFilter = signal('all');
@@ -77,27 +85,37 @@ export class EmailEvaluationListComponent implements OnInit {
   readonly selectedIds = signal<ReadonlySet<number>>(new Set());
   readonly selectedCount = computed(() => this.selectedIds().size);
   readonly allPageSelected = computed(
-    () =>
-      this.cases().length > 0 && this.cases().every((item) => this.selectedIds().has(item.id)),
+    () => this.cases().length > 0 && this.cases().every((item) => this.selectedIds().has(item.id)),
   );
   readonly somePageSelected = computed(() => this.selectedCount() > 0 && !this.allPageSelected());
 
   readonly canWriteEmails = computed(() => this.permissions.has(PERMISSIONS.emailEvaluationWrite));
 
-  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize)));
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
 
   readonly pageInfo = computed(() => {
     const total = this.totalCount();
     if (total === 0) {
       return '';
     }
-    const start = (this.page() - 1) * this.pageSize + 1;
-    const end = Math.min(this.page() * this.pageSize, total);
+    const start = (this.page() - 1) * this.pageSize() + 1;
+    const end = Math.min(this.page() * this.pageSize(), total);
     return this.t('emails.pageInfo', { start, end, total });
   });
 
   readonly hasActiveFilters = computed(
     () => this.searchText().trim().length > 0 || this.scenarioFilter() !== 'all',
+  );
+
+  // El orden es por cliente: se reordena solo con un cliente elegido, sin filtros y con la
+  // lista completa a la vista (una sola página).
+  readonly canReorder = computed(
+    () =>
+      this.canWriteEmails() &&
+      this.clientContext.effectiveClientId() !== null &&
+      !this.hasActiveFilters() &&
+      !this.isReordering() &&
+      (this.showAll() || this.totalPages() === 1),
   );
 
   // Cada carga lleva un número: una respuesta vieja (otro cliente o filtro) se descarta.
@@ -144,7 +162,7 @@ export class EmailEvaluationListComponent implements OnInit {
         scenario: this.scenarioFilter() === 'all' ? null : this.scenarioFilter(),
         search: this.searchText(),
         page: this.page(),
-        pageSize: this.pageSize,
+        pageSize: this.pageSize(),
       })
       .subscribe({
         next: (result) => {
@@ -213,6 +231,39 @@ export class EmailEvaluationListComponent implements OnInit {
     this.loadCases(true);
   }
 
+  toggleShowAll(): void {
+    this.showAll.update((current) => !current);
+    this.page.set(1);
+    this.loadCases(true);
+  }
+
+  // Guarda el nuevo orden del cliente. La vista cambia al instante; si el servidor lo
+  // rechaza, se recarga la lista para mostrar el orden real.
+  onDrop(event: CdkDragDrop<EmailEvaluationCaseListItem[]>): void {
+    const clientId = this.clientContext.effectiveClientId();
+    if (!this.canReorder() || clientId === null || event.previousIndex === event.currentIndex) {
+      return;
+    }
+
+    const reordered = [...this.cases()];
+    moveItemInArray(reordered, event.previousIndex, event.currentIndex);
+    const ids = reordered.map((item) => item.id);
+    this.cases.set(reordered.map((item, index) => ({ ...item, order: index + 1 })));
+
+    this.reorderError.set(null);
+    this.isReordering.set(true);
+
+    this.datasetService
+      .reorderCases(clientId, ids)
+      .pipe(finalize(() => this.isReordering.set(false)))
+      .subscribe({
+        error: () => {
+          this.reorderError.set(this.t('emails.reorderError'));
+          this.loadCases(true);
+        },
+      });
+  }
+
   prevPage(): void {
     if (this.page() > 1) {
       this.page.update((current) => current - 1);
@@ -231,8 +282,13 @@ export class EmailEvaluationListComponent implements OnInit {
     void this.router.navigate(['/emails-evaluacion', 'nuevo']);
   }
 
+  onRowDragEnded(): void {
+    this.rowDragEnded = true;
+    setTimeout(() => (this.rowDragEnded = false));
+  }
+
   openCase(item: EmailEvaluationCaseListItem): void {
-    if (!this.canWriteEmails()) {
+    if (!this.canWriteEmails() || this.rowDragEnded) {
       return;
     }
     void this.router.navigate(['/emails-evaluacion', item.id]);

@@ -45,6 +45,7 @@ describe('EmailEvaluationDatasetService', () => {
           subject: null,
           contentPreview: 'Hola',
           clientId: 3,
+          order: 4,
         },
       ],
       totalCount: 1,
@@ -61,6 +62,7 @@ describe('EmailEvaluationDatasetService', () => {
           subject: '',
           contentPreview: 'Hola',
           clientId: 3,
+          order: 4,
           createdAt: '',
           updatedAt: '',
         },
@@ -93,6 +95,15 @@ describe('EmailEvaluationDatasetService', () => {
     const req = httpTesting.expectOne(`${API_URL}/7`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body.scenario).toBe('S');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('reorderCases envía PUT /order con el cliente y los ids en el nuevo orden', () => {
+    service.reorderCases(3, [9, 7, 8]).subscribe();
+
+    const req = httpTesting.expectOne(`${API_URL}/order`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ clientId: 3, ids: [9, 7, 8] });
     req.flush(null, { status: 204, statusText: 'No Content' });
   });
 
